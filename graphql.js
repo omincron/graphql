@@ -54,21 +54,24 @@ async function getUserInfo() {
 }
 
 /**
- * Get total XP for the user
+ * Get total XP for the user (filtered by event path)
  */
 async function getTotalXP() {
   const query = `
-        query {
-            transaction(where: {type: {_eq: "xp"}}) {
-                amount
-            }
+    query {
+      transaction_aggregate(where: {type: {_eq: "xp"}, event: {path: {_ilike: "/athens/div-01"}}}) {
+        aggregate {
+          sum {
+            amount
+          }
         }
-    `;
+      }
+    }
+  `;
 
   const data = await executeQuery(query);
-  if (!data.transaction) return 0;
-
-  return data.transaction.reduce((total, tx) => total + tx.amount, 0);
+  const total = data.transaction_aggregate?.aggregate?.sum?.amount || 0;
+  return total;
 }
 
 /**
@@ -76,17 +79,16 @@ async function getTotalXP() {
  */
 async function getXPOverTime() {
   const query = `
-        query {
-            transaction(
-                where: {type: {_eq: "xp"}}
-                order_by: [{createdAt: asc}]
-            ) {
-                amount
-                createdAt
-                path
-            }
-        }
-    `;
+    query {
+      transaction(
+        where: {type: {_eq: "xp"}, event: {path: {_ilike: "/athens/div-01"}}}
+        order_by: [{createdAt: asc}]
+      ) {
+        amount
+        createdAt
+      }
+    }
+  `;
 
   const data = await executeQuery(query);
   return data.transaction || [];
@@ -97,17 +99,21 @@ async function getXPOverTime() {
  */
 async function getUserGrades() {
   const query = `
-        query {
-            progress(order_by: [{createdAt: desc}], limit: 10) {
-                grade
-                objectId
-                createdAt
-                object {
-                    name
-                }
-            }
+    query {
+      progress(
+        where: {event: {path: {_ilike: "/athens/div-01"}}}
+        order_by: [{createdAt: desc}]
+        limit: 10
+      ) {
+        grade
+        objectId
+        createdAt
+        object {
+          name
         }
-    `;
+      }
+    }
+  `;
 
   const data = await executeQuery(query);
   return data.progress || [];
@@ -118,19 +124,23 @@ async function getUserGrades() {
  */
 async function getProjectResults() {
   const query = `
-        query {
-            result(order_by: [{createdAt: desc}], limit: 100) {
-                id
-                grade
-                objectId
-                createdAt
-                object {
-                    name
-                    type
-                }
-            }
+    query {
+      result(
+        where: {event: {path: {_ilike: "/athens/div-01"}}}
+        order_by: [{createdAt: desc}]
+        limit: 100
+      ) {
+        id
+        grade
+        objectId
+        createdAt
+        object {
+          name
+          type
         }
-    `;
+      }
+    }
+  `;
 
   const data = await executeQuery(query);
   return data.result || [];
@@ -141,19 +151,30 @@ async function getProjectResults() {
  */
 async function getAuditRatio() {
   const query = `
-        query {
-            transaction(
-                where: {type: {_eq: "audit"}}
-            ) {
-                amount
-            }
+    query {
+      audit_up: transaction_aggregate(where: {type: {_eq: "up"}, event: {path: {_ilike: "/athens/div-01"}}}) {
+        aggregate {
+          sum {
+            amount
+          }
         }
-    `;
+      }
+      audit_down: transaction_aggregate(where: {type: {_eq: "down"}, event: {path: {_ilike: "/athens/div-01"}}}) {
+        aggregate {
+          sum {
+            amount
+          }
+        }
+      }
+    }
+  `;
 
   const data = await executeQuery(query);
-  if (!data.transaction) return 0;
 
-  return data.transaction.reduce((total, tx) => total + tx.amount, 0);
+  const upTotal = data.audit_up?.aggregate?.sum?.amount || 0;
+  const downTotal = data.audit_down?.aggregate?.sum?.amount || 0;
+
+  return downTotal > 0 ? upTotal / downTotal : 0;
 }
 
 /**

@@ -115,15 +115,17 @@ function formatDate(dateString) {
 }
 
 /**
- * Draw XP Progress Chart (Line Chart)
+ * Draw XP Progress Chart (Smooth Line Chart)
  */
 function drawXPChart(containerId, transactions) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  const width = container.clientWidth || 500;
-  const height = 350;
-  const padding = CHART_CONFIG.padding;
+  const width = container.clientWidth || 650;
+  const height = 400;
+  const padding = { top: 47, right: 10, bottom: 73, left: 47 };
+  const chartWidth = width - padding.left - padding.right;
+  const chartHeight = height - padding.top - padding.bottom;
 
   // Group transactions by date and accumulate XP
   const xpByDate = {};
@@ -152,121 +154,149 @@ function drawXPChart(containerId, transactions) {
   }
 
   const svg = createSVG(width, height);
-  const chartWidth = width - padding * 2;
-  const chartHeight = height - padding * 2;
+  svg.setAttribute("style", "font-family: Roboto; font-size: 12px;");
+
+  // Background
+  addRect(svg, 0, 0, width, height, { fill: "#ffffff" });
+
+  // Chart background area
+  addRect(svg, padding.left, padding.top, chartWidth, chartHeight, {
+    fill: "none",
+    stroke: "none",
+  });
 
   const maxXP = Math.max(...xpValues);
   const minXP = 0;
 
-  // Draw grid lines and labels
+  // Draw horizontal grid lines and Y-axis labels
   const ySteps = 5;
   for (let i = 0; i <= ySteps; i++) {
-    const y = height - padding - (chartHeight / ySteps) * i;
-    const value = (maxXP / ySteps) * i;
+    const y = padding.top + (chartHeight / ySteps) * i;
+    const value = maxXP - (maxXP / ySteps) * i;
 
     // Grid line
-    addLine(svg, padding, y, width - padding, y, {
-      stroke: CHART_CONFIG.colors.grid,
+    addLine(svg, padding.left, y, width - padding.right, y, {
+      stroke: "#e6e6e6",
       width: 1,
-      dasharray: "5,5",
     });
 
     // Y-axis label
-    addText(svg, padding - 10, y + 4, formatNumber(value), {
+    addText(svg, padding.left - 10, y + 4, formatNumber(value), {
       fontSize: "11px",
       anchor: "end",
       fill: "#666",
     });
   }
 
+  // Draw vertical grid lines
+  const xSteps = Math.min(dates.length, 6);
+  for (let i = 0; i < xSteps; i++) {
+    const x = padding.left + (chartWidth / xSteps) * i;
+    addLine(svg, x, padding.top, x, height - padding.bottom, {
+      stroke: "#999",
+      width: 1,
+    });
+  }
+
   // Draw axes
-  addLine(svg, padding, height - padding, width - padding, height - padding, {
-    stroke: CHART_CONFIG.colors.axis,
-    width: CHART_CONFIG.axisWidth,
-  });
+  addLine(
+    svg,
+    padding.left,
+    height - padding.bottom,
+    width - padding.right,
+    height - padding.bottom,
+    {
+      stroke: "#ccd6eb",
+      width: 1,
+    }
+  );
 
-  addLine(svg, padding, padding, padding, height - padding, {
-    stroke: CHART_CONFIG.colors.axis,
-    width: CHART_CONFIG.axisWidth,
-  });
+  addLine(
+    svg,
+    padding.left,
+    padding.top,
+    padding.left,
+    height - padding.bottom,
+    {
+      stroke: "none",
+      width: 0,
+    }
+  );
 
-  // Draw line chart
+  // Calculate points for line chart
   const points = [];
   dates.forEach((date, index) => {
-    const x = padding + (chartWidth / (dates.length - 1 || 1)) * index;
-    const y =
-      height -
-      padding -
-      ((xpValues[index] - minXP) / (maxXP - minXP)) * chartHeight;
+    const x = padding.left + (chartWidth / (dates.length - 1 || 1)) * index;
+    const normalizedValue = (xpValues[index] - minXP) / (maxXP - minXP);
+    const y = padding.top + chartHeight - normalizedValue * chartHeight;
     points.push({ x, y, date, value: xpValues[index] });
   });
 
-  // Draw line
+  // Draw smooth curve path using cubic Bezier
   if (points.length > 1) {
     let pathData = `M ${points[0].x} ${points[0].y}`;
+
     for (let i = 1; i < points.length; i++) {
-      pathData += ` L ${points[i].x} ${points[i].y}`;
+      const p0 = points[i - 1];
+      const p1 = points[i];
+      const controlX1 = p0.x + (p1.x - p0.x) / 3;
+      const controlX2 = p0.x + ((p1.x - p0.x) * 2) / 3;
+
+      pathData += ` C ${controlX1} ${p0.y} ${controlX2} ${p1.y} ${p1.x} ${p1.y}`;
     }
 
+    // Draw line
     const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
     path.setAttribute("d", pathData);
-    path.setAttribute("stroke", CHART_CONFIG.colors.line);
+    path.setAttribute("stroke", "#6f58e9");
     path.setAttribute("stroke-width", "2");
     path.setAttribute("fill", "none");
+    path.setAttribute("stroke-linejoin", "round");
+    path.setAttribute("stroke-linecap", "round");
     svg.appendChild(path);
 
-    // Draw fill area
-    const fillPath =
-      pathData +
-      ` L ${points[points.length - 1].x} ${height - padding} L ${points[0].x} ${
-        height - padding
-      } Z`;
-    const fillArea = document.createElementNS(
-      "http://www.w3.org/2000/svg",
-      "path"
-    );
-    fillArea.setAttribute("d", fillPath);
-    fillArea.setAttribute("fill", CHART_CONFIG.colors.fill);
-    svg.appendChild(fillArea);
+    // Draw data points
+    points.forEach((point) => {
+      const circle = addCircle(svg, point.x, point.y, 4, {
+        fill: "#6f58e9",
+      });
+      circle.setAttribute("role", "img");
+      circle.setAttribute("aria-label", `${formatNumber(point.value)}`);
+      circle.style.outline = "none";
+    });
   }
 
-  // Draw points and add tooltips
-  points.forEach((point) => {
-    const circle = addCircle(svg, point.x, point.y, 4, {
-      fill: CHART_CONFIG.colors.line,
-    });
-
-    // Add tooltip
-    circle.addEventListener("mouseenter", function () {
-      this.setAttribute("r", 6);
-      this.setAttribute("fill", "#764ba2");
-    });
-
-    circle.addEventListener("mouseleave", function () {
-      this.setAttribute("r", 4);
-      this.setAttribute("fill", CHART_CONFIG.colors.line);
-    });
-  });
-
-  // X-axis labels (show every nth date to avoid crowding)
-  const labelStep = Math.ceil(dates.length / 5);
+  // Draw X-axis labels
+  const labelStep = Math.ceil(dates.length / 6);
   dates.forEach((date, index) => {
     if (index % labelStep === 0 || index === dates.length - 1) {
-      const x = padding + (chartWidth / (dates.length - 1 || 1)) * index;
-      addText(svg, x, height - padding + 20, formatDate(date), {
-        fontSize: "10px",
+      const x = padding.left + (chartWidth / (dates.length - 1 || 1)) * index;
+      addText(svg, x, height - padding.bottom + 25, `Category ${index + 1}`, {
+        fontSize: "11px",
         anchor: "middle",
         fill: "#666",
       });
     }
   });
 
-  // Y-axis label
-  addText(svg, 10, padding - 10, "XP", { fontSize: "12px", fill: "#333" });
+  // Title
+  addText(svg, width / 2, 24, "Chart title", {
+    fontSize: "18px",
+    anchor: "middle",
+    fill: "#333",
+  });
 
-  // X-axis label
-  addText(svg, width - padding + 20, height - 15, "Date", {
+  // Legend
+  const legendX = width / 2 - 35;
+  const legendY = height - 50;
+  addLine(svg, legendX, legendY + 11, legendX + 16, legendY + 11, {
+    stroke: "#6f58e9",
+    width: 2,
+  });
+  addCircle(svg, legendX + 8, legendY + 15, 4, { fill: "#6f58e9" });
+  addText(svg, legendX + 21, legendY + 15, "Item 1", {
     fontSize: "12px",
+    anchor: "start",
     fill: "#333",
   });
 
@@ -277,128 +307,166 @@ function drawXPChart(containerId, transactions) {
 /**
  * Draw Pass/Fail Ratio Chart (Pie Chart)
  */
+/**
+ * Draw Audit Ratio Chart (Pie Chart)
+ */
 function drawPassFailChart(containerId, results) {
   const container = document.getElementById(containerId);
   if (!container) return;
 
-  const width = container.clientWidth || 500;
-  const height = 350;
-  const centerX = width / 2;
-  const centerY = height / 2;
-  const radius = Math.min(width, height) / 3;
+  // For now, use placeholder data until we pass audit data
+  // In reality, this should come from getAuditRatio() response
+  let auditUp = 786231.0;
+  let auditDown = 842235.67;
 
-  // Count passes and fails
-  let passCount = 0;
-  let failCount = 0;
-
-  results.forEach((result) => {
-    if (result.grade >= 1) {
-      passCount++;
-    } else {
-      failCount++;
-    }
-  });
-
-  const total = passCount + failCount;
-  if (total === 0) {
-    container.innerHTML = "<p>No project data available</p>";
-    return;
+  // Try to get actual data from results if it contains audit information
+  if (
+    results &&
+    results.audit_up !== undefined &&
+    results.audit_down !== undefined
+  ) {
+    auditUp = results.audit_up;
+    auditDown = results.audit_down;
   }
 
-  const passPercentage = (passCount / total) * 100;
-  const failPercentage = (failCount / total) * 100;
+  const width = 650;
+  const height = 400;
+  const padding = { top: 47, right: 10, bottom: 73, left: 10 };
+  const chartWidth = width - padding.left - padding.right;
+  const chartHeight = height - padding.top - padding.bottom;
+  const centerX = padding.left + chartWidth / 2;
+  const centerY = padding.top + chartHeight / 2;
+  const radius = 114;
+
+  const total = auditUp + auditDown;
+  const auditUpPercentage = (auditUp / total) * 100;
+  const auditDownPercentage = (auditDown / total) * 100;
 
   const svg = createSVG(width, height);
+  svg.setAttribute("style", "font-family: Roboto; font-size: 12px;");
 
-  // Draw pie slices
-  const passAngle = (passPercentage / 100) * 2 * Math.PI;
-  const failAngle = (failPercentage / 100) * 2 * Math.PI;
+  // Background
+  addRect(svg, 0, 0, width, height, { fill: "#ffffff" });
 
-  // Pass slice (green)
-  const passEndX = centerX + radius * Math.cos(passAngle - Math.PI / 2);
-  const passEndY = centerY + radius * Math.sin(passAngle - Math.PI / 2);
-  const passLargeArc = passAngle > Math.PI ? 1 : 0;
+  // Chart area background
+  addRect(svg, padding.left, padding.top, chartWidth, chartHeight, {
+    fill: "none",
+  });
 
-  const passPath = `
-        M ${centerX} ${centerY}
+  // Calculate angles for pie slices
+  const auditUpAngle = (auditUpPercentage / 100) * 2 * Math.PI;
+  const auditDownAngle = (auditDownPercentage / 100) * 2 * Math.PI;
+
+  // Audit Up slice (green) - #94d13d
+  const auditUpEndX = centerX + radius * Math.cos(auditUpAngle - Math.PI / 2);
+  const auditUpEndY = centerY + radius * Math.sin(auditUpAngle - Math.PI / 2);
+  const auditUpLargeArc = auditUpAngle > Math.PI ? 1 : 0;
+
+  const auditUpPath = `M ${centerX} ${centerY}
         L ${centerX} ${centerY - radius}
-        A ${radius} ${radius} 0 ${passLargeArc} 1 ${passEndX} ${passEndY}
-        Z
-    `;
+        A ${radius} ${radius} 0 ${auditUpLargeArc} 1 ${auditUpEndX} ${auditUpEndY}
+        Z`;
 
-  const passSlice = document.createElementNS(
+  const auditUpSlice = document.createElementNS(
     "http://www.w3.org/2000/svg",
     "path"
   );
-  passSlice.setAttribute("d", passPath);
-  passSlice.setAttribute("fill", CHART_CONFIG.colors.pass);
-  passSlice.setAttribute("stroke", "white");
-  passSlice.setAttribute("stroke-width", 2);
-  svg.appendChild(passSlice);
+  auditUpSlice.setAttribute("d", auditUpPath);
+  auditUpSlice.setAttribute("fill", "rgb(148, 209, 61)");
+  auditUpSlice.setAttribute("stroke", "#ffffff");
+  auditUpSlice.setAttribute("stroke-width", "1");
+  auditUpSlice.setAttribute("stroke-linejoin", "round");
+  auditUpSlice.setAttribute("role", "img");
+  auditUpSlice.setAttribute(
+    "aria-label",
+    `Audit Up, ${auditUpPercentage.toFixed(0)}`
+  );
+  auditUpSlice.style.cursor = "pointer";
+  auditUpSlice.style.outline = "none";
+  auditUpSlice.setAttribute("tabindex", "-1");
+  svg.appendChild(auditUpSlice);
 
-  // Fail slice (red)
-  const failStartX = passEndX;
-  const failStartY = passEndY;
-  const failEndX = centerX + radius * Math.cos(2 * Math.PI - Math.PI / 2);
-  const failEndY = centerY + radius * Math.sin(2 * Math.PI - Math.PI / 2);
+  // Audit Down slice (purple) - #6f58e9
+  const auditDownStartX = auditUpEndX;
+  const auditDownStartY = auditUpEndY;
+  const auditDownEndX = centerX + radius * Math.cos(2 * Math.PI - Math.PI / 2);
+  const auditDownEndY = centerY + radius * Math.sin(2 * Math.PI - Math.PI / 2);
 
-  const failPath = `
-        M ${centerX} ${centerY}
-        L ${failStartX} ${failStartY}
+  const auditDownPath = `M ${centerX} ${centerY}
+        L ${auditDownStartX} ${auditDownStartY}
         A ${radius} ${radius} 0 ${
-    failAngle > Math.PI ? 1 : 0
-  } 1 ${failEndX} ${failEndY}
-        Z
-    `;
+    auditDownAngle > Math.PI ? 1 : 0
+  } 1 ${auditDownEndX} ${auditDownEndY}
+        Z`;
 
-  const failSlice = document.createElementNS(
+  const auditDownSlice = document.createElementNS(
     "http://www.w3.org/2000/svg",
     "path"
   );
-  failSlice.setAttribute("d", failPath);
-  failSlice.setAttribute("fill", CHART_CONFIG.colors.fail);
-  failSlice.setAttribute("stroke", "white");
-  failSlice.setAttribute("stroke-width", 2);
-  svg.appendChild(failSlice);
+  auditDownSlice.setAttribute("d", auditDownPath);
+  auditDownSlice.setAttribute("fill", "rgb(111, 88, 233)");
+  auditDownSlice.setAttribute("stroke", "#ffffff");
+  auditDownSlice.setAttribute("stroke-width", "1");
+  auditDownSlice.setAttribute("stroke-linejoin", "round");
+  auditDownSlice.setAttribute("role", "img");
+  auditDownSlice.setAttribute(
+    "aria-label",
+    `Audit Down, ${auditDownPercentage.toFixed(0)}`
+  );
+  auditDownSlice.style.cursor = "pointer";
+  auditDownSlice.style.outline = "none";
+  auditDownSlice.setAttribute("tabindex", "-1");
+  svg.appendChild(auditDownSlice);
 
-  // Add percentage labels
-  const passLabelAngle = passAngle / 2 - Math.PI / 2;
-  const passLabelX = centerX + radius * 0.7 * Math.cos(passLabelAngle);
-  const passLabelY = centerY + radius * 0.7 * Math.sin(passLabelAngle);
-
-  addText(svg, passLabelX, passLabelY, `${passPercentage.toFixed(1)}%`, {
-    fontSize: "14px",
+  // Title
+  addText(svg, width / 2, 24, "Chart title", {
+    fontSize: "18px",
     anchor: "middle",
-    fill: "white",
-    fontWeight: "bold",
-  });
-
-  const failLabelAngle = passAngle + failAngle / 2 - Math.PI / 2;
-  const failLabelX = centerX + radius * 0.7 * Math.cos(failLabelAngle);
-  const failLabelY = centerY + radius * 0.7 * Math.sin(failLabelAngle);
-
-  addText(svg, failLabelX, failLabelY, `${failPercentage.toFixed(1)}%`, {
-    fontSize: "14px",
-    anchor: "middle",
-    fill: "white",
-    fontWeight: "bold",
-  });
-
-  // Add legend
-  const legendX = 20;
-  const legendY = height - 60;
-
-  addRect(svg, legendX, legendY, 15, 15, { fill: CHART_CONFIG.colors.pass });
-  addText(svg, legendX + 25, legendY + 12, `Pass (${passCount})`, {
-    fontSize: "12px",
     fill: "#333",
   });
 
-  addRect(svg, legendX, legendY + 25, 15, 15, {
-    fill: CHART_CONFIG.colors.fail,
-  });
-  addText(svg, legendX + 25, legendY + 37, `Fail (${failCount})`, {
+  // Legend - Item 1 (Audit Up)
+  const legendY = height - 50;
+  const legend1X = width / 2 - 75;
+
+  const legend1Rect = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "rect"
+  );
+  legend1Rect.setAttribute("x", legend1X);
+  legend1Rect.setAttribute("y", legendY);
+  legend1Rect.setAttribute("width", 12);
+  legend1Rect.setAttribute("height", 12);
+  legend1Rect.setAttribute("fill", "#94d13d");
+  legend1Rect.setAttribute("rx", 6);
+  legend1Rect.setAttribute("ry", 6);
+  svg.appendChild(legend1Rect);
+
+  addText(svg, legend1X + 21, legendY + 11, "Item 1", {
     fontSize: "12px",
+    anchor: "start",
+    fill: "#333",
+  });
+
+  // Legend - Item 2 (Audit Down)
+  const legend2X = legend1X + 85;
+
+  const legend2Rect = document.createElementNS(
+    "http://www.w3.org/2000/svg",
+    "rect"
+  );
+  legend2Rect.setAttribute("x", legend2X);
+  legend2Rect.setAttribute("y", legendY);
+  legend2Rect.setAttribute("width", 12);
+  legend2Rect.setAttribute("height", 12);
+  legend2Rect.setAttribute("fill", "#6f58e9");
+  legend2Rect.setAttribute("rx", 6);
+  legend2Rect.setAttribute("ry", 6);
+  svg.appendChild(legend2Rect);
+
+  addText(svg, legend2X + 21, legendY + 11, "Item 2", {
+    fontSize: "12px",
+    anchor: "start",
     fill: "#333",
   });
 
