@@ -178,31 +178,42 @@ async function getAuditRatio() {
 }
 
 /**
- * Get user's skill information if available
+ * Get user's skill information from transactions
  */
-async function getUserSkills() {
+async function getUserSkills(userId) {
   const query = `
-        query {
-            skillType {
-                skillTypeId
-                skillTypeName
-            }
-            userSkill(order_by: [{skillId: desc}]) {
-                skillId
-                skillName
-                skillLevel
-            }
+    query ($userId: Int!) {
+      user: user_by_pk(id: $userId) {
+        id
+        login
+        transactions(
+          order_by: [{ type: asc }]
+          where: {
+            userId: { _eq: $userId }
+            type: { _like: "skill_%" }
+          }
+        ) {
+          type
+          amount
         }
-    `;
+      }
+    }
+  `;
 
   try {
-    const data = await executeQuery(query);
-    return {
-      skillTypes: data.skillType || [],
-      userSkills: data.userSkill || [],
-    };
+    const data = await executeQuery(query, { userId: userId });
+    if (data.user && data.user.transactions) {
+      return {
+        skillTypes: [],
+        userSkills: data.user.transactions.map((t) => ({
+          skillName: t.type.replace("skill_", "").replace(/_/g, " "),
+          skillLevel: t.amount,
+        })),
+      };
+    }
+    return { skillTypes: [], userSkills: [] };
   } catch (error) {
-    console.warn("Skills query not available:", error);
+    console.warn("Skills query error:", error);
     return { skillTypes: [], userSkills: [] };
   }
 }

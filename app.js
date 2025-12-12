@@ -71,15 +71,18 @@ function handleLogout() {
  */
 async function loadProfileData() {
   try {
-    // Fetch data
-    const [userInfo, totalXP, grades, results, auditRatio, xpTransactions] =
+    // First get user info to get userId
+    const userInfo = await getUserInfo();
+
+    // Fetch remaining data in parallel
+    const [totalXP, grades, results, auditRatio, xpTransactions, skillsData] =
       await Promise.all([
-        getUserInfo(),
         getTotalXP(),
         getUserGrades(),
         getProjectResults(),
         getAuditRatio(),
         getXPOverTime(),
+        getUserSkills(userInfo ? userInfo.id : null),
       ]);
 
     // Update user info
@@ -89,27 +92,44 @@ async function loadProfileData() {
 
     document.getElementById("totalXP").textContent = formatNumber(totalXP);
 
-    // Get average grade
-    if (grades.length > 0) {
-      const avgGrade = (
-        grades.reduce((sum, g) => sum + g.grade, 0) / grades.length
-      ).toFixed(2);
-      document.getElementById("userGrade").textContent = avgGrade;
+    // Display top 3 skills from transactions (aggregated by type)
+    if (skillsData.userSkills && skillsData.userSkills.length > 0) {
+      // Group skills by name and sum amounts
+      const skillsMap = {};
+      skillsData.userSkills.forEach((skill) => {
+        if (!skillsMap[skill.skillName]) {
+          skillsMap[skill.skillName] = 0;
+        }
+        skillsMap[skill.skillName] += skill.skillLevel;
+      });
+
+      // Convert to array, sort by total amount, and get top 3
+      const topSkills = Object.entries(skillsMap)
+        .map(([name, total]) => ({ name, total }))
+        .sort((a, b) => b.total - a.total)
+        .slice(0, 3);
+
+      const skillsText = topSkills.map((s) => s.name).join(", ");
+      document.getElementById("topSkills").textContent = skillsText || "-";
     } else {
-      document.getElementById("userGrade").textContent = "-";
+      document.getElementById("topSkills").textContent = "-";
     }
 
     // Format audit ratio
     document.getElementById("auditRatio").textContent =
-      (auditRatio / 100).toFixed(2) || "-";
+      auditRatio.toFixed(2) || "-";
 
     // Draw charts
     if (xpTransactions.length > 0) {
       drawXPChart("xpChart", xpTransactions);
     }
 
-    if (results.length > 0) {
-      drawPassFailChart("passFailChart", results);
+    if (skillsData.userSkills && skillsData.userSkills.length > 0) {
+      drawSkillsChart("skillsChart", skillsData.userSkills);
+    }
+
+    if (auditRatio > 0) {
+      drawAuditRatioChart("auditRatioChart", auditRatio);
     }
 
     console.log("Profile data loaded successfully");
