@@ -27,8 +27,7 @@ async function handleLogin(e) {
   try {
     // Show loading state
     const submitBtn = loginForm.querySelector("button");
-    const originalText = submitBtn.textContent;
-    submitBtn.textContent = "Logging in...";
+    submitBtn.textContent = "Signing in...";
     submitBtn.disabled = true;
 
     // Attempt login
@@ -41,8 +40,10 @@ async function handleLogin(e) {
     loginContainer.style.display = "none";
     profileContainer.style.display = "block";
 
-    // Reset form
+    // Reset form and button
     loginForm.reset();
+    submitBtn.textContent = "Sign In";
+    submitBtn.disabled = false;
   } catch (error) {
     // Show error message
     loginError.textContent = error.message || "Login failed. Please try again.";
@@ -50,7 +51,7 @@ async function handleLogin(e) {
 
     // Reset button
     const submitBtn = loginForm.querySelector("button");
-    submitBtn.textContent = "Login";
+    submitBtn.textContent = "Sign In";
     submitBtn.disabled = false;
   }
 }
@@ -64,6 +65,8 @@ function handleLogout() {
   profileContainer.style.display = "none";
   loginForm.reset();
   loginError.style.display = "none";
+  submitBtn.textContent = "Sign In";
+  submitBtn.disabled = false;
 }
 
 /**
